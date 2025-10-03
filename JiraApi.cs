@@ -605,14 +605,21 @@ namespace JiraAPI
                         {
                             try
                             {
-                                setValue = JsonNode.Parse(descriptionString);
+                                // Parse and create a deep copy to avoid parent node issues
+                                var parsedJson = JsonNode.Parse(descriptionString);
+                                setValue = JsonNode.Parse(parsedJson.ToJsonString());
                             }
                             catch (JsonException)
                             {
-                                // If parsing fails, keep as string
-                                setValue = fieldValue;
+                                // If parsing fails, create a new string node
+                                setValue = JsonValue.Create(descriptionString);
                             }
                         }
+                    }
+                    else if (fieldValue != null)
+                    {
+                        // Create a deep copy of the field value to avoid parent node issues
+                        setValue = JsonNode.Parse(fieldValue.ToJsonString());
                     }
 
                     var setOperation = new JsonObject

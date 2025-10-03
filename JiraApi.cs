@@ -539,6 +539,146 @@ namespace JiraAPI
             return payload;
         }
 
+        /// <summary>
+        /// Overloaded version of CreatePayload that accepts JsonNode for ADF description format
+        /// </summary>
+        /// <param name="projectKey">The project key</param>
+        /// <param name="epicLink">Epic link key</param>
+        /// <param name="summary">Issue summary</param>
+        /// <param name="descriptionAdf">Description as JsonNode in ADF format</param>
+        /// <param name="issueType">Issue type</param>
+        /// <param name="labels">List of labels</param>
+        /// <param name="components">Array of component names</param>
+        /// <param name="reporter">Reporter username</param>
+        /// <param name="assignee">Assignee username</param>
+        /// <param name="milestoneString">Milestone/version name</param>
+        /// <param name="parentKey">Parent issue key (for Sub-tasks)</param>
+        /// <param name="dueDate">Due date</param>
+        /// <param name="changelist">Changelist number</param>
+        /// <returns>JsonObject payload for Jira API</returns>
+        public async Task<JsonObject> CreatePayload(string projectKey, string epicLink, string summary, JsonNode descriptionAdf, string issueType, List<string>? labels = null, string[]? components = null, string? reporter = null, string? assignee = null, string? milestoneString = null, string? parentKey = null, string? dueDate = null, string changelist = "0")
+        {
+            var epicLinkCustomFieldId = await FindCustomFieldId("Epic Link");
+            string milestoneId = null;
+
+            if (_versions == null)
+            {
+                _versions = await GetVersionIds(projectKey);
+            }
+            if (_componentFields == null)
+            {
+                _componentFields = await GetAllFieldValues(projectKey, "Component/s");
+            }
+
+            if (!string.IsNullOrEmpty(milestoneString))
+            {
+                milestoneId = FindVersionIdByNamed(milestoneString);
+            }
+
+            // Handle ADF description - create a deep copy to avoid parent node issues
+            JsonNode descriptionField;
+            if (descriptionAdf != null)
+            {
+                try
+                {
+                    // Create a deep copy of the JsonNode to avoid parent node issues
+                    descriptionField = JsonNode.Parse(descriptionAdf.ToJsonString());
+                }
+                catch (Exception)
+                {
+                    // If there's any issue with the JsonNode, fall back to summary
+                    descriptionField = JsonValue.Create(summary);
+                }
+            }
+            else
+            {
+                // If no description provided, use summary as plain text
+                descriptionField = JsonValue.Create(summary);
+            }
+
+            var payload = new JsonObject
+            {
+                ["fields"] = new JsonObject
+                {
+                    ["project"] = new JsonObject { ["key"] = projectKey },
+                    ["summary"] = summary,
+                    ["description"] = descriptionField,
+                    ["issuetype"] = new JsonObject { ["name"] = issueType }
+                }
+            };
+
+            var fields = payload["fields"].AsObject();
+
+            if (!string.IsNullOrEmpty(epicLink))
+            {
+                fields[epicLinkCustomFieldId] = epicLink;
+            }
+            if (!string.IsNullOrEmpty(milestoneId))
+            {
+                fields["fixVersions"] = JsonNode.Parse($"[{{\"id\": \"{milestoneId}\"}}]");
+            }
+            // Handle parent-child relationship - only Sub-task issue types can have parents
+            if (!string.IsNullOrEmpty(parentKey))
+            {
+                // If a parent is specified but issue type is not Sub-task, automatically change to Sub-task
+                if (!string.Equals(issueType, "Sub-task", StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.WriteLine($"Warning: Parent specified for issue type '{issueType}'. Only Sub-task types can have parents. Changing issue type to 'Sub-task'.");
+                    fields["issuetype"] = new JsonObject { ["name"] = "Sub-task" };
+                }
+                fields["parent"] = new JsonObject { ["key"] = parentKey };
+            }
+                
+            if (labels != null && labels.Count > 0)
+            {
+                var labelsArray = new JsonArray();
+                foreach (var label in labels)
+                {
+                    if (!string.IsNullOrWhiteSpace(label))
+                    {
+                        labelsArray.Add(JsonValue.Create(label));
+                    }
+                }
+                fields["labels"] = labelsArray;
+            }                
+            
+            if (components != null && components.Length > 0)
+            {
+                var ids = FindComponentsIdByNamed(components);
+                if (ids != null && ids.Length > 0)
+                {
+                    var componentsList = new JsonArray();
+                    foreach (var id in ids)
+                    {
+                        componentsList.Add(new JsonObject { ["id"] = id });
+                    }
+                    fields["components"] = componentsList;
+                }
+            }
+            if (!string.IsNullOrEmpty(reporter))
+            {
+                fields["reporter"] = new JsonObject { ["name"] = reporter };
+            }
+            if (!string.IsNullOrEmpty(assignee))
+            {
+                fields["assignee"] = new JsonObject { ["name"] = assignee };
+            }
+            if (!string.IsNullOrEmpty(dueDate))
+            {
+                fields["duedate"] = dueDate;
+            }
+
+            // Mandatory fields
+            fields[await FindCustomFieldId("Functional Area")] = new JsonObject { ["value"] = "N/A" };
+            fields[await FindCustomFieldId("Error Type")] = new JsonObject { ["value"] = "N/A" };
+            fields[await FindCustomFieldId("Revision Where-Found")] = changelist;
+            fields[await FindCustomFieldId("Severity")] = new JsonObject { ["value"] = "normal" };
+            fields[await FindCustomFieldId("Defect Type")] = new JsonObject { ["value"] = "Functional" };
+            //fields[await FindCustomFieldId("Variant")] = JsonNode.Parse($"[{{\"value\": \"N/A\"}}]");
+
+            return payload;
+        }
+
         private JsonNode ProcessDescriptionByFormat(string description, JiraTextFormat format)
         {
             if (string.IsNullOrEmpty(description))

@@ -1,6 +1,6 @@
-# Jira API Client Library
+# JiraAPI - C# Jira REST API Client
 
-This is a C# client library for interacting with Jira REST API, converted from the original Python implementation.
+A comprehensive C# client library for Jira REST API operations with full support for ADF (Atlassian Document Format), issue management, epic creation, and field operations. Converted from Python implementation with enhanced features and reliability.
 
 ## Features
 

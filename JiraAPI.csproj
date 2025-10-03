@@ -7,8 +7,8 @@
     <Nullable>enable</Nullable>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
-    <AssemblyVersion>1.0.5.0</AssemblyVersion>
-    <FileVersion>1.0.5.0</FileVersion>
+    <AssemblyVersion>1.1.5.0</AssemblyVersion>
+    <FileVersion>1.1.5.0</FileVersion>
     <Company>AMD</Company>
     <Product>Jira API Client</Product>
     <Copyright>Copyright © AMD 2025</Copyright>
@@ -17,7 +17,7 @@
     
     <!-- NuGet Package Properties -->
     <PackageId>JiraAPI</PackageId>
-    <PackageVersion>1.0.5</PackageVersion>
+    <PackageVersion>1.1.5</PackageVersion>
     <Authors>AMD</Authors>
     <Description>C# client library for Jira REST API operations. Converted from Python implementation with support for issue management, epic creation, field operations, and more.</Description>
     <PackageTags>jira;api;rest;client;issue-tracking;atlassian</PackageTags>

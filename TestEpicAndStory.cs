@@ -16,41 +16,54 @@ namespace JiraAPI.TestApp
             string epicName = "DCN Fucntional Coverage dcn5_1";
             string storyName = "DCN Functional Coverage dcn5_1 dcn_core_verif_plan";
 
-            // Choose authentication method
-            Console.WriteLine("Select authentication method:");
-            Console.WriteLine("1. Basic Auth (Username/Password)");
-            Console.WriteLine("2. Bearer Token (PAT/SSO Token)");
-            Console.Write("Enter choice (1 or 2): ");
-            string authChoice = Console.ReadLine();
+            Console.WriteLine("=== Jira API Test ===");
 
+            // Check if mocking mode is requested via command line argument
+            bool mockingMode = args.Length > 0 && args[0].ToLower() == "mock";
+            
             JiraApi jiraApi;
 
-            if (authChoice == "2")
+            if (mockingMode)
             {
-                // Bearer Token authentication
-                Console.Write("\nEnter Bearer Token (PAT): ");
-                string token = ReadPassword();
-                Console.WriteLine();
-
-                // Create HttpClient with Bearer token
-                var httpClient = new System.Net.Http.HttpClient();
-                httpClient.DefaultRequestHeaders.Authorization = 
-                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-                
-                jiraApi = new JiraApi(serverUrl, null, null, false, httpClient);
-                Console.WriteLine($"Using Bearer Token authentication");
+                Console.WriteLine("Running in MOCKING mode - no actual API calls will be made");
+                jiraApi = new JiraApi(serverUrl, "mock-user", "mock-password", true);
             }
             else
             {
-                // Basic Auth (username/password)
-                Console.Write("\nEnter Jira username: ");
-                string username = Console.ReadLine();
-                
-                Console.Write("Enter Jira password: ");
-                string password = ReadPassword();
-                Console.WriteLine();
+                // Choose authentication method
+                Console.WriteLine("Select authentication method:");
+                Console.WriteLine("1. Basic Auth (Username/Password)");
+                Console.WriteLine("2. Bearer Token (PAT/SSO Token)");
+                Console.Write("Enter choice (1 or 2): ");
+                string authChoice = Console.ReadLine();
 
-                jiraApi = new JiraApi(serverUrl, username, password);
+                if (authChoice == "2")
+                {
+                    // Bearer Token authentication
+                    Console.Write("\nEnter Bearer Token (PAT): ");
+                    string token = ReadPassword();
+                    Console.WriteLine();
+
+                    // Create HttpClient with Bearer token
+                    var httpClient = new System.Net.Http.HttpClient();
+                    httpClient.DefaultRequestHeaders.Authorization = 
+                        new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+                    
+                    jiraApi = new JiraApi(serverUrl, null, null, false, httpClient);
+                    Console.WriteLine($"Using Bearer Token authentication");
+                }
+                else
+                {
+                    // Basic Auth (username/password)
+                    Console.Write("\nEnter Jira username: ");
+                    string username = Console.ReadLine();
+                    
+                    Console.Write("Enter Jira password: ");
+                    string password = ReadPassword();
+                    Console.WriteLine();
+
+                    jiraApi = new JiraApi(serverUrl, username, password);
+                }
             }
             
             // Ask if user wants to skip ticket creation
@@ -152,6 +165,10 @@ namespace JiraAPI.TestApp
                     Console.Write("Due Date (YYYY-MM-DD format, optional, press Enter to skip): ");
                     string? dueDate = Console.ReadLine();
 
+                    // Create labels list with "label0" and "label1"
+                    var ticketLabels = new List<string> { "label0", "label1" };
+                    Console.WriteLine($"Adding labels: [{string.Join(", ", ticketLabels)}]");
+
                     Console.WriteLine("\n--- Creating payload ---");
                     JsonObject payload = await jiraApi.CreatePayload(
                         projectKey,
@@ -159,7 +176,8 @@ namespace JiraAPI.TestApp
                         ticketSummary,
                         ticketDescription,
                         issueType,
-                        label: string.IsNullOrWhiteSpace(label) ? null : label,
+                        JiraTextFormat.PlainText,
+                        ticketLabels,
                         components: null,
                         reporter: string.IsNullOrWhiteSpace(reporter) ? null : reporter,
                         assignee: string.IsNullOrWhiteSpace(assignee) ? null : assignee,
@@ -226,6 +244,38 @@ namespace JiraAPI.TestApp
                 {
                     await DemonstrateTextFormats(jiraApi, projectKey, epicKey);
                 }
+
+                // Step 6: Test new ConvertLabelsToJson and CreatePayload with multiple labels
+                Console.WriteLine("\nStep 6: Testing Multiple Labels Functionality...");
+                
+                var testLabels = new List<string> { "backend", "api", "testing", "automation" };
+                string labelsJson = jiraApi.ConvertLabelsToJson(testLabels);
+                Console.WriteLine($"✓ Converted labels to JSON: {labelsJson}");
+                
+                // Create a payload with multiple labels using List<string> directly
+                var payloadWithMultipleLabels = await jiraApi.CreatePayload(
+                    projectKey, 
+                    epicLink, 
+                    "Test Multiple Labels", 
+                    "This is a test ticket demonstrating multiple labels support",
+                    "Task",
+                    JiraTextFormat.PlainText,
+                    testLabels
+                );
+                
+                Console.WriteLine($"✓ Created payload with multiple labels:");
+                Console.WriteLine($"  Summary: {payloadWithMultipleLabels["fields"]?["summary"]}");
+                Console.WriteLine($"  Labels: {payloadWithMultipleLabels["fields"]?["labels"]}");
+                
+                // Test with empty labels list
+                var emptyLabels = new List<string>();
+                string emptyLabelsJson = jiraApi.ConvertLabelsToJson(emptyLabels);
+                Console.WriteLine($"✓ Empty labels JSON: {emptyLabelsJson}");
+                
+                // Test with null list - will return "[]"
+                List<string>? nullList = null;
+                string nullLabelsJson = jiraApi.ConvertLabelsToJson(nullList);
+                Console.WriteLine($"✓ Null labels JSON: {nullLabelsJson}");
 
                 // Summary
                 Console.WriteLine("=== Test Results ===");
@@ -296,11 +346,12 @@ h3. Expected vs Actual:
 
 [Link to documentation|https://example.com]";
             
-            var wikiPayload = await jiraApi.CreatePayloadWithWikiMarkup(
+            var wikiPayload = await jiraApi.CreatePayload(
                 projectKey, epicKey,
                 "Test Wiki Markup",
                 wikiMarkup,
-                "Bug"
+                "Bug",
+                JiraTextFormat.JiraWiki
             );
             Console.WriteLine("   ✓ Created payload with Jira Wiki markup");
             
@@ -317,11 +368,12 @@ The following issues were found during testing:
 
 Please review the findings at https://example.com/report";
             
-            var adfPayload = await jiraApi.CreatePayloadWithADF(
+            var adfPayload = await jiraApi.CreatePayload(
                 projectKey, epicKey,
                 "Test ADF Format",
                 textWithTable,
-                "Bug"
+                "Bug",
+                JiraTextFormat.ADF
             );
             Console.WriteLine("   ✓ Created payload with ADF format (auto-converted from text with tables)");
             
@@ -358,11 +410,12 @@ Please review the findings at https://example.com/report";
                 ]
             }";
             
-            var rawAdfPayload = await jiraApi.CreatePayloadWithADF(
+            var rawAdfPayload = await jiraApi.CreatePayload(
                 projectKey, epicKey,
                 "Test Raw ADF JSON",
                 rawAdfJson,
-                "Bug"
+                "Bug",
+                JiraTextFormat.ADF
             );
             Console.WriteLine("   ✓ Created payload with raw ADF JSON");
             
@@ -370,8 +423,8 @@ Please review the findings at https://example.com/report";
             Console.WriteLine("All four text format methods are now available:");
             Console.WriteLine("- CreatePayload() with JiraTextFormat parameter");
             Console.WriteLine("- CreatePayload() (default plain text for backward compatibility)");
-            Console.WriteLine("- CreatePayloadWithADF() (helper method)");
-            Console.WriteLine("- CreatePayloadWithWikiMarkup() (helper method)");
+            Console.WriteLine("- CreatePayload() with JiraTextFormat.ADF");
+            Console.WriteLine("- CreatePayload() with JiraTextFormat.JiraWiki");
         }
 
         /// <summary>

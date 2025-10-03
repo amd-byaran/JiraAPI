@@ -15,6 +15,7 @@ namespace JiraAPI
         ADF,
         JiraWiki
     }
+    
     public class JiraApi
     {
         private HttpClient _httpClient;
@@ -268,12 +269,12 @@ namespace JiraAPI
                 var content = await response.Content.ReadAsStringAsync();
                 _versions = JsonNode.Parse(content).AsArray().ToArray();
 
-                Console.WriteLine("milestone values:");
-                foreach (var version in _versions)
-                {
-                    var versionName = version["name"]?.ToString();
-                    Console.WriteLine(versionName);
-                }
+                // Console.WriteLine("milestone values:");
+                // foreach (var version in _versions)
+                // {
+                //     var versionName = version["name"]?.ToString();
+                //     Console.WriteLine(versionName);
+                // }
                 return _versions;
             }
             else
@@ -317,10 +318,10 @@ namespace JiraAPI
                 var content = await response.Content.ReadAsStringAsync();
                 var fieldValues = JsonNode.Parse(content).AsArray().ToArray();
 
-                foreach (var component in fieldValues)
-                {
-                    Console.WriteLine($"ID: {component["id"]}, Name: {component["name"]}");
-                }
+                // foreach (var component in fieldValues)
+                // {
+                //     Console.WriteLine($"ID: {component["id"]}, Name: {component["name"]}");
+                // }
                 return fieldValues;
             }
             else
@@ -351,7 +352,7 @@ namespace JiraAPI
                     if (!string.IsNullOrEmpty(username))
                     {
                         userList.Add((username, displayName ?? "", emailAddress ?? ""));
-                        Console.WriteLine($"Username: {username}, Display Name: {displayName}, Email: {emailAddress}");
+                        //Console.WriteLine($"Username: {username}, Display Name: {displayName}, Email: {emailAddress}");
                     }
                 }
 
@@ -408,7 +409,28 @@ namespace JiraAPI
             return leads.Distinct().ToArray();
         }
 
-        public async Task<JsonObject> CreatePayload(string projectKey, string epicLink, string summary, string description, string issueType, JiraTextFormat descriptionFormat = JiraTextFormat.PlainText, string label = null, string[] components = null, string reporter = null, string assignee = null, string milestoneString = null, string parentKey = null, string dueDate = null)
+        /// <summary>
+        /// Converts a list of strings to a JSON array string for use with Jira labels
+        /// </summary>
+        /// <param name="labels">List of label strings</param>
+        /// <returns>JSON array string representation of the labels</returns>
+        public string ConvertLabelsToJson(List<string>? labels)
+        {
+            if (labels == null || labels.Count == 0)
+                return "[]";
+
+            var jsonArray = new JsonArray();
+            foreach (var label in labels)
+            {
+                if (!string.IsNullOrWhiteSpace(label))
+                {
+                    jsonArray.Add(JsonValue.Create(label));
+                }
+            }
+            return jsonArray.ToJsonString();
+        }
+
+        public async Task<JsonObject> CreatePayload(string projectKey, string epicLink, string summary, string description, string issueType, JiraTextFormat descriptionFormat = JiraTextFormat.PlainText, List<string>? labels = null, string[]? components = null, string? reporter = null, string? assignee = null, string? milestoneString = null, string? parentKey = null, string? dueDate = null, string changelist = "0")
         {
             var epicLinkCustomFieldId = await FindCustomFieldId("Epic Link");
             string milestoneId = null;
@@ -455,14 +477,31 @@ namespace JiraAPI
             {
                 fields["fixVersions"] = JsonNode.Parse($"[{{\"id\": \"{milestoneId}\"}}]");
             }
+            // Handle parent-child relationship - only Sub-task issue types can have parents
             if (!string.IsNullOrEmpty(parentKey))
             {
+                // If a parent is specified but issue type is not Sub-task, automatically change to Sub-task
+                if (!string.Equals(issueType, "Sub-task", StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.WriteLine($"Warning: Parent specified for issue type '{issueType}'. Only Sub-task types can have parents. Changing issue type to 'Sub-task'.");
+                    fields["issuetype"] = new JsonObject { ["name"] = "Sub-task" };
+                }
                 fields["parent"] = new JsonObject { ["key"] = parentKey };
             }
-            if (!string.IsNullOrEmpty(label))
+                
+            if (labels != null && labels.Count > 0)
             {
-                fields["labels"] = JsonNode.Parse($"[\"{label}\"]");
-            }
+                var labelsArray = new JsonArray();
+                foreach (var label in labels)
+                {
+                    if (!string.IsNullOrWhiteSpace(label))
+                    {
+                        labelsArray.Add(JsonValue.Create(label));
+                    }
+                }
+                fields["labels"] = labelsArray;
+            }                
+            
             if (components != null && components.Length > 0)
             {
                 var ids = FindComponentsIdByNamed(components);
@@ -492,7 +531,7 @@ namespace JiraAPI
             // Mandatory fields
             fields[await FindCustomFieldId("Functional Area")] = new JsonObject { ["value"] = "N/A" };
             fields[await FindCustomFieldId("Error Type")] = new JsonObject { ["value"] = "N/A" };
-            fields[await FindCustomFieldId("Revision Where-Found")] = "0";
+            fields[await FindCustomFieldId("Revision Where-Found")] = changelist;
             fields[await FindCustomFieldId("Severity")] = new JsonObject { ["value"] = "normal" };
             fields[await FindCustomFieldId("Defect Type")] = new JsonObject { ["value"] = "Functional" };
             //fields[await FindCustomFieldId("Variant")] = JsonNode.Parse($"[{{\"value\": \"N/A\"}}]");
@@ -508,63 +547,85 @@ namespace JiraAPI
             switch (format)
             {
                 case JiraTextFormat.ADF:
-                    // If it's already ADF JSON, parse it directly
+                    // For ADF format, validate it's valid JSON but always return as string
                     try
                     {
                         if (description.TrimStart().StartsWith("{") || description.TrimStart().StartsWith("["))
                         {
-                            return JsonNode.Parse(description);
+                            // Validate it's valid JSON by parsing, but return the original string
+                            JsonNode.Parse(description);
+                            return JsonValue.Create(description);
                         }
                         else
                         {
-                            // Convert text to ADF format using TextToJiraJson
-                            var adfContent = TextToJiraJson(description);
-                            return new JsonObject
-                            {
-                                ["type"] = "doc",
-                                ["version"] = 1,
-                                ["content"] = new JsonArray(adfContent)
-                            };
+                            // If not JSON format, treat as plain text
+                            return JsonValue.Create(description);
                         }
                     }
                     catch (JsonException)
                     {
-                        // If parsing fails, treat as plain text and convert to ADF
-                        var adfContent = TextToJiraJson(description);
-                        return new JsonObject
-                        {
-                            ["type"] = "doc",
-                            ["version"] = 1,
-                            ["content"] = new JsonArray(adfContent)
-                        };
+                        // If parsing fails, treat as plain text
+                        return JsonValue.Create(description);
                     }
 
                 case JiraTextFormat.JiraWiki:
-                    // For Jira Wiki markup, return as plain string (Jira will interpret it)
-                    return JsonValue.Create(description);
-
                 case JiraTextFormat.PlainText:
                 default:
-                    // For plain text, return as string
+                    // For plain text and Wiki markup, return as string
                     return JsonValue.Create(description);
             }
         }
 
-        // Overloaded methods for convenience - backward compatibility
-        public async Task<JsonObject> CreatePayload(string projectKey, string epicLink, string summary, string description, string issueType, string label = null, string[] components = null, string reporter = null, string assignee = null, string milestoneString = null, string parentKey = null, string dueDate = null)
+        private JsonObject ConvertFieldsToUpdateFormat(JsonObject fieldsPayload)
         {
-            return await CreatePayload(projectKey, epicLink, summary, description, issueType, JiraTextFormat.PlainText, label, components, reporter, assignee, milestoneString, parentKey, dueDate);
-        }
+            var updatePayload = new JsonObject();
+            var updateFields = new JsonObject();
 
-        // Helper methods for specific formats
-        public async Task<JsonObject> CreatePayloadWithADF(string projectKey, string epicLink, string summary, string adfDescription, string issueType, string label = null, string[] components = null, string reporter = null, string assignee = null, string milestoneString = null, string parentKey = null, string dueDate = null)
-        {
-            return await CreatePayload(projectKey, epicLink, summary, adfDescription, issueType, JiraTextFormat.ADF, label, components, reporter, assignee, milestoneString, parentKey, dueDate);
-        }
+            var fields = fieldsPayload["fields"]?.AsObject();
+            if (fields != null)
+            {
+                foreach (var field in fields)
+                {
+                    var fieldName = field.Key;
+                    var fieldValue = field.Value;
 
-        public async Task<JsonObject> CreatePayloadWithWikiMarkup(string projectKey, string epicLink, string summary, string wikiDescription, string issueType, string label = null, string[] components = null, string reporter = null, string assignee = null, string milestoneString = null, string parentKey = null, string dueDate = null)
-        {
-            return await CreatePayload(projectKey, epicLink, summary, wikiDescription, issueType, JiraTextFormat.JiraWiki, label, components, reporter, assignee, milestoneString, parentKey, dueDate);
+                    // Skip project and issuetype for updates (they can't be changed)
+                    if (fieldName == "project" || fieldName == "issuetype")
+                        continue;
+
+                    var fieldUpdate = new JsonArray();
+                    JsonNode setValue = fieldValue;
+
+                    // Special handling for description field - if it's an ADF JSON string, parse it
+                    if (fieldName == "description" && fieldValue?.GetValueKind() == JsonValueKind.String)
+                    {
+                        var descriptionString = fieldValue.ToString();
+                        if (!string.IsNullOrEmpty(descriptionString) && 
+                            (descriptionString.TrimStart().StartsWith("{") || descriptionString.TrimStart().StartsWith("[")))
+                        {
+                            try
+                            {
+                                setValue = JsonNode.Parse(descriptionString);
+                            }
+                            catch (JsonException)
+                            {
+                                // If parsing fails, keep as string
+                                setValue = fieldValue;
+                            }
+                        }
+                    }
+
+                    var setOperation = new JsonObject
+                    {
+                        ["set"] = setValue
+                    };
+                    fieldUpdate.Add(setOperation);
+                    updateFields[fieldName] = fieldUpdate;
+                }
+            }
+
+            updatePayload["update"] = updateFields;
+            return updatePayload;
         }
 
         public async Task<JsonNode> CreateOrUpdateTicket(JsonObject payload)
@@ -599,8 +660,13 @@ namespace JiraAPI
                 var ticketId = ticketToUpdate["key"]?.ToString();
                 Console.WriteLine($"updating {ticketId}");
 
+                // Convert fields format to update format for Jira API
+                var updatePayload = ConvertFieldsToUpdateFormat(payload);
+                var updateJson = updatePayload.ToJsonString();
+                var updateContent = new StringContent(updateJson, Encoding.UTF8, "application/json");
+
                 var updateUrl = $"{_serverUrl}/rest/api/2/issue/{ticketId}";
-                var response = await _httpClient.PutAsync(updateUrl, content);
+                var response = await _httpClient.PutAsync(updateUrl, updateContent);
 
                 if (response.StatusCode == System.Net.HttpStatusCode.NoContent)
                 {

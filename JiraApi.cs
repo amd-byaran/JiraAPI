@@ -547,14 +547,14 @@ namespace JiraAPI
             switch (format)
             {
                 case JiraTextFormat.ADF:
-                    // For ADF format, validate it's valid JSON but always return as string
+                    // For ADF format, parse and return as JSON object
                     try
                     {
                         if (description.TrimStart().StartsWith("{") || description.TrimStart().StartsWith("["))
                         {
-                            // Validate it's valid JSON by parsing, but return the original string
-                            JsonNode.Parse(description);
-                            return JsonValue.Create(description);
+                            // Parse the ADF JSON string and return as object
+                            var parsedAdf = JsonNode.Parse(description);
+                            return parsedAdf ?? JsonValue.Create(description);
                         }
                         else
                         {
